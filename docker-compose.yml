@@ -1,0 +1,20 @@
+version: "3.9"
+
+services:
+  catalog-service:
+    build:
+      context: ./catalog-service
+    container_name: catalog-service
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:8080/health', timeout=2).read(); print('ok')",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5

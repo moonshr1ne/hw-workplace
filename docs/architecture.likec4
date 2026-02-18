@@ -1,0 +1,218 @@
+specification {
+  element person
+  element softwareSystem
+  element externalSystem
+  element container
+  element component
+  element database
+  element queue
+  element cache
+}
+
+model {
+  // --- People ---
+  buyer  = person "Buyer"  "Browses and purchases products"
+  seller = person "Seller" "Manages products and orders"
+  admin  = person "Admin"  "Moderates content and resolves disputes"
+
+  // --- System of interest ---
+  marketplace = softwareSystem "Marketplace Platform" "Online marketplace"
+
+  // --- External systems ---
+  paymentProvider      = externalSystem "Payment Provider" "External payments"
+  logisticsProvider    = externalSystem "Logistics Provider" "External delivery and tracking"
+  notificationProvider = externalSystem "Notification Provider" "Email/SMS/Push provider"
+  identityProvider     = externalSystem "Identity Provider" "OAuth/OpenID provider"
+
+  // --- UI / Edge ---
+  webApp     = container "Web App" "React/Next.js" "User-facing web UI"
+  mobileApp  = container "Mobile App" "iOS/Android" "User-facing mobile UI"
+  apiGateway = container "API Gateway" "Nginx/Kong" "Single entrypoint: routing/auth/rate limits"
+
+  // --- Services ---
+  authSvc         = container "Auth Service" "Service" "Sessions, tokens, user identities"
+  catalogSvc      = container "Catalog Service" "Service" "Products, categories, product media metadata"
+  searchSvc       = container "Search Service" "Service" "Full-text search and ranking"
+  cartSvc         = container "Cart Service" "Service" "Cart state and pricing snapshot"
+  orderSvc        = container "Order Service" "Service" "Order lifecycle and orchestration"
+  paymentSvc      = container "Payment Service" "Service" "Payment intents, capture, refunds"
+  inventorySvc    = container "Inventory Service" "Service" "Stock and reservations"
+  shippingSvc     = container "Shipping Service" "Service" "Shipments and tracking integration"
+  notificationSvc = container "Notification Service" "Service" "Email/SMS/Push dispatch (templating + routing)"
+  reviewSvc       = container "Review Service" "Service" "Ratings and reviews"
+  adminSvc        = container "Admin/Moderation Service" "Service" "Moderation, disputes, backoffice tools"
+
+  // --- Data / Infra ---
+  dbUsers     = database "Users DB" "PostgreSQL" "Users, roles, credentials metadata"
+  dbCatalog   = database "Catalog DB" "PostgreSQL" "Products, categories"
+  dbOrders    = database "Orders DB" "PostgreSQL" "Orders, payments/shipping state"
+  dbInventory = database "Inventory DB" "PostgreSQL" "Stock, reservations"
+  dbReviews   = database "Reviews DB" "PostgreSQL" "Reviews"
+  redisCache  = cache "Redis" "Cache" "Sessions, carts, hot reads"
+  broker      = queue "Message Broker" "Kafka/RabbitMQ" "Async events"
+
+  // ================
+  // C4 Level 1: Context relations
+  // ================
+  buyer  -> marketplace "Searches, buys, tracks orders"
+  seller -> marketplace "Lists products, fulfills orders"
+  admin  -> marketplace "Moderates and supports operations"
+
+  marketplace -> paymentProvider "Payment authorization/capture"
+  marketplace -> logisticsProvider "Shipment creation & tracking"
+  marketplace -> notificationProvider "Send notifications"
+  marketplace -> identityProvider "Authentication"
+
+  // ================
+  // C4 Level 2: Container relations
+  // ================
+  buyer  -> webApp "Uses"
+  seller -> webApp "Uses"
+  admin  -> webApp "Uses"
+  buyer  -> mobileApp "Uses"
+  seller -> mobileApp "Uses"
+
+  webApp    -> apiGateway "HTTPS"
+  mobileApp -> apiGateway "HTTPS"
+
+  apiGateway -> authSvc "Auth"
+  apiGateway -> catalogSvc "Browse products"
+  apiGateway -> searchSvc "Search"
+  apiGateway -> cartSvc "Cart operations"
+  apiGateway -> orderSvc "Checkout / orders"
+  apiGateway -> reviewSvc "Reviews"
+  apiGateway -> adminSvc "Backoffice"
+
+  authSvc -> identityProvider "OAuth/OIDC"
+  authSvc -> dbUsers "Read/write"
+  authSvc -> redisCache "Sessions/tokens"
+
+  catalogSvc -> dbCatalog "Read/write"
+  catalogSvc -> broker "Publish ProductUpdated"
+
+  searchSvc -> broker "Consume ProductUpdated"
+  searchSvc -> dbCatalog "Read (optional)"
+
+  cartSvc -> redisCache "Cart state"
+  cartSvc -> catalogSvc "Validate products/prices"
+
+  orderSvc -> dbOrders "Read/write"
+  orderSvc -> inventorySvc "Reserve/release stock"
+  orderSvc -> paymentSvc "Init/capture/refund"
+  orderSvc -> shippingSvc "Create shipment"
+  orderSvc -> notificationSvc "Notify customer"
+  orderSvc -> broker "Publish OrderCreated/OrderPaid/OrderCancelled"
+
+  inventorySvc -> dbInventory "Read/write"
+  inventorySvc -> broker "Publish StockChanged"
+
+  paymentSvc -> paymentProvider "Authorize/capture/refund"
+  paymentSvc -> dbOrders "Update payment status"
+  paymentSvc -> broker "Publish PaymentSucceeded/PaymentFailed"
+
+  shippingSvc -> logisticsProvider "Create shipment / tracking"
+  shippingSvc -> dbOrders "Update shipping status"
+  shippingSvc -> broker "Publish ShipmentStatusChanged"
+
+  notificationSvc -> notificationProvider "Send email/SMS/push"
+  notificationSvc -> broker "Consume order/payment/shipping events"
+
+  reviewSvc -> dbReviews "Read/write"
+  reviewSvc -> dbCatalog "Read product refs"
+
+  adminSvc -> dbCatalog "Moderation actions"
+  adminSvc -> dbOrders "Disputes/refunds view"
+  adminSvc -> dbUsers "User management"
+
+  // ================
+  // C4 Level 3: Components (Order Service)
+  // ================
+  orderApi          = component "Order API" "HTTP" "Receives checkout and order commands"
+  orderOrchestrator = component "Order Orchestrator" "Domain" "Coordinates reserve -> pay -> ship"
+  orderRepo         = component "Order Repository" "DB" "Persists orders and state transitions"
+  outboxPublisher   = component "Outbox Publisher" "Async" "Publishes domain events reliably"
+
+  // Component wiring (kept explicit to avoid relying on nesting syntax differences)
+  apiGateway -> orderApi "Checkout/order calls"
+
+  orderApi -> orderOrchestrator "Validate + execute"
+  orderOrchestrator -> inventorySvc "Reserve stock"
+  orderOrchestrator -> paymentSvc "Init payment"
+  orderOrchestrator -> shippingSvc "Create shipment"
+  orderOrchestrator -> notificationSvc "Notify customer"
+  orderOrchestrator -> orderRepo "Save state"
+
+  orderRepo -> dbOrders "Read/write"
+  orderRepo -> outboxPublisher "Write outbox records"
+  outboxPublisher -> broker "Publish events"
+}
+
+views {
+  // Level 1
+  view system_context {
+    title "C4: System Context"
+    include buyer
+    include seller
+    include admin
+    include marketplace
+    include paymentProvider
+    include logisticsProvider
+    include notificationProvider
+    include identityProvider
+  }
+
+  // Level 2
+  view containers {
+    title "C4: Containers"
+    include buyer
+    include seller
+    include admin
+
+    include webApp
+    include mobileApp
+    include apiGateway
+
+    include authSvc
+    include catalogSvc
+    include searchSvc
+    include cartSvc
+    include orderSvc
+    include paymentSvc
+    include inventorySvc
+    include shippingSvc
+    include notificationSvc
+    include reviewSvc
+    include adminSvc
+
+    include dbUsers
+    include dbCatalog
+    include dbOrders
+    include dbInventory
+    include dbReviews
+    include redisCache
+    include broker
+
+    include paymentProvider
+    include logisticsProvider
+    include notificationProvider
+    include identityProvider
+  }
+
+  // Level 3 (focus on Order Service internals)
+  view order_components {
+    title "C4: Components - Order Service"
+    include apiGateway
+    include orderApi
+    include orderOrchestrator
+    include orderRepo
+    include outboxPublisher
+
+    include inventorySvc
+    include paymentSvc
+    include shippingSvc
+    include notificationSvc
+
+    include dbOrders
+    include broker
+  }
+}
