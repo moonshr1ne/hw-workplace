@@ -155,3 +155,25 @@ c4-container.png # Rendered diagram
 
 This repository provides a complete multi-level C4 architectural model of a scalable marketplace platform.  
 It demonstrates clean service separation, event-driven integration, and production-ready architectural patterns.
+
+# Running the Project
+
+This repository contains an architectural model built with LikeC4.  
+There is no executable backend application included — only architectural diagrams.
+
+## How to View the Diagrams
+
+1. Install Visual Studio Code
+2. Install the "LikeC4" extension
+3. Open the file:
+
+   docs/architecture.likec4
+
+4. Use the preview panel to render diagrams.
+
+## Rendering Output (Optional)
+
+If using CLI (if installed):
+
+```bash
+likec4 render docs/architecture.likec4
